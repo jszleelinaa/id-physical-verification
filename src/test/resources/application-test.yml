@@ -1,0 +1,20 @@
+redis:
+  topology:
+    mode: master-replica
+    read-from-master-only: true
+    master:
+      host: 127.0.0.1
+      port: 6379
+    replicas:
+      - host: 127.0.0.1
+        port: 6380
+      - host: 127.0.0.1
+        port: 6381
+  stream:
+    enabled: false
+    pel-recovery:
+      enabled: false
+
+id-verification:
+  worker:
+    enabled: false
