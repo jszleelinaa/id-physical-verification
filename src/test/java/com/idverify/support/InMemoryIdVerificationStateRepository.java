@@ -27,6 +27,13 @@ public class InMemoryIdVerificationStateRepository extends IdVerificationStateRe
         return states.putIfAbsent(record.getJobId(), toJson(record)) == null;
     }
 
+    private final Map<String, String> transactions = new ConcurrentHashMap<>();
+
+    @Override
+    public boolean reserveTransactionId(String transactionId, String jobId) {
+        return transactions.putIfAbsent(transactionId, jobId) == null;
+    }
+
     @Override
     public Optional<IdVerificationRecord> find(String jobId) {
         return Optional.ofNullable(states.get(jobId)).map(this::fromJson);

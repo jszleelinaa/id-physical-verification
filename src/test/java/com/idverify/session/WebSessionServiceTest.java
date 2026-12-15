@@ -13,6 +13,7 @@ import com.idverify.session.dto.SessionIssueResponse;
 import com.idverify.support.InMemoryWebSessionRepository;
 import com.idverify.support.WebClientSimulator;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.util.Base64;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,7 +28,7 @@ class WebSessionServiceTest {
         WebSessionProperties properties = new WebSessionProperties();
         repository = new InMemoryWebSessionRepository();
         service = new WebSessionService(repository, new SessionCipher(), new WebPublicKeyCipher(properties),
-                new DamoCryptoModuleStub(), properties);
+                new DamoCryptoModuleStub(), properties, Clock.systemUTC());
     }
 
     @Test

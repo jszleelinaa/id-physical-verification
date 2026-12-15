@@ -11,7 +11,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Optional;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -24,16 +23,6 @@ public class WebSessionService {
     private final WebSessionProperties properties;
     private final Clock clock;
     private final SecureRandom secureRandom = new SecureRandom();
-
-    @Autowired
-    public WebSessionService(
-            WebSessionRepository repository,
-            SessionCipher sessionCipher,
-            WebPublicKeyCipher publicKeyCipher,
-            DamoCryptoModule damoCryptoModule,
-            WebSessionProperties properties) {
-        this(repository, sessionCipher, publicKeyCipher, damoCryptoModule, properties, Clock.systemUTC());
-    }
 
     public WebSessionService(
             WebSessionRepository repository,

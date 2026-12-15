@@ -141,6 +141,12 @@ public class OcrService {
 
     private void runAndRelease(IdVerificationRecord inProgress, String owner) {
         try {
+            Optional<IdVerificationRecord> latest = repository.find(inProgress.getJobId());
+            if (latest.isEmpty() || latest.get().getVersion() != inProgress.getVersion()) {
+                // Queued past the lock TTL and re-claimed (or finished) by another run.
+                log.info("Skipping superseded OCR run jobId={}", inProgress.getJobId());
+                return;
+            }
             run(inProgress);
         } catch (Exception ex) {
             log.error("OCR processing crashed jobId={}", inProgress.getJobId(), ex);

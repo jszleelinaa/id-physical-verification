@@ -234,6 +234,35 @@ class CopyCheckServiceTest {
         verify(f.copyClient, times(1)).analyze(any(), any());
     }
 
+    @Test
+    void resultIsAppliedToLatestRecordWhenAnotherConsumerMarkedItPending() {
+        when(f.copyClient.analyze(eq(transactionId), any())).thenAnswer(invocation -> {
+            IdVerificationRecord reclaimed = f.repository.get(jobId);
+            f.repository.transition(reclaimed, VerificationStatus.COPY_CHECK_RESULT_PENDING, r -> { }).orElseThrow();
+            return copyResponse(true, true, 0.95);
+        });
+
+        f.copyCheckService.handle(jobId);
+
+        assertThat(f.repository.get(jobId).getStatus()).isEqualTo(VerificationStatus.COPY_CHECK_PASSED);
+    }
+
+    @Test
+    void abandonedPendingCheckIsFailedOnPoll() {
+        when(f.copyClient.analyze(eq(transactionId), any())).thenThrow(timeout());
+        assertThatThrownBy(() -> f.copyCheckService.handle(jobId)).isInstanceOf(RetainPendingException.class);
+
+        f.clock.advance(Duration.ofMinutes(6));
+        assertThat(f.verificationService.getStatus(user.token, "user-1", jobId).getStatus())
+                .isEqualTo(VerificationStatus.COPY_CHECK_RESULT_PENDING);
+
+        f.clock.advance(Duration.ofMinutes(2));
+        assertThat(f.verificationService.getStatus(user.token, "user-1", jobId).getStatus())
+                .isEqualTo(VerificationStatus.FAILED);
+        assertThat(f.repository.get(jobId).getReasonCode()).isEqualTo(ReasonCode.COPY_CHECK_UNRESOLVED);
+        assertThat(f.registry.contains(copyKey, jobId)).isFalse();
+    }
+
     private static RetryableException timeout() {
         Request request = Request.create(Request.HttpMethod.POST, "http://copy", Collections.emptyMap(),
                 "x".getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8, null);

@@ -76,9 +76,10 @@ public class VerificationFixture {
         registrationService = new RegistrationService(repository, registry, lockManager, coreClient, damoJsonCodec,
                 properties, executor, clock);
         confirmService = new ConfirmService(jobAccessService, sessionService, repository,
-                new ConfirmInputValidator(clock), coreClient, registrationService, damoJsonCodec, objectMapper, clock);
+                new ConfirmInputValidator(clock), coreClient, registrationService, damoJsonCodec, objectMapper, properties,
+                clock);
         verificationService = new IdVerificationService(sessionService, jobAccessService, repository, producer,
-                ocrService, confirmService, registrationService, damoJsonCodec, objectMapper, properties, clock);
+                copyCheckService, ocrService, confirmService, registrationService, damoJsonCodec, objectMapper, properties, clock);
     }
 
     public WebUser newWebUser(String userId) {

@@ -162,6 +162,24 @@ class OcrFlowTest {
         verify(f.ocrClient, times(1)).extract(any());
     }
 
+    @Test
+    void supersededQueuedRunIsSkipped() {
+        WebUser user = f.newWebUser("user-1");
+        String jobId = passedCopyCheck(user, IdCardType.RESIDENT_REGISTRATION);
+        when(f.ocrClient.extract(any())).thenReturn(f.ocrSuccess("RESIDENT_REGISTRATION", 0.93, null));
+
+        poll(user, jobId);
+        f.lockManager.expire(OcrService.LOCK_PURPOSE, jobId);
+        f.clock.advance(f.properties.getLock().getOcrTtl().plusSeconds(1));
+        poll(user, jobId);
+        assertThat(f.executor.pending()).isEqualTo(2);
+
+        f.executor.runAll();
+
+        verify(f.ocrClient, times(1)).extract(any());
+        assertThat(f.repository.get(jobId).getStatus()).isEqualTo(VerificationStatus.OCR_COMPLETED);
+    }
+
     private String passedCopyCheck(WebUser user, IdCardType type) {
         String jobId = f.submit(user, type);
         String transactionId = f.repository.get(jobId).getTransactionId();

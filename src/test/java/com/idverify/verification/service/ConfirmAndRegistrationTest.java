@@ -267,6 +267,37 @@ class ConfirmAndRegistrationTest {
                 .isEqualTo(VerificationStatus.AUTH_SUCCEEDED);
     }
 
+    @Test
+    void staleAuthenticityCheckCanBeReconfirmedDirectly() {
+        WebUser user = f.newWebUser("user-1");
+        String jobId = ocrCompleted(user, IdCardType.RESIDENT_REGISTRATION);
+        f.repository.transition(f.repository.get(jobId), VerificationStatus.AUTHENTICITY_CHECK_IN_PROGRESS, r -> { })
+                .orElseThrow();
+
+        assertThatThrownBy(() -> confirm(user, jobId, VALID_INPUT)).isInstanceOf(InvalidVerificationStateException.class);
+
+        f.clock.advance(f.properties.getPolicy().getInProgressStaleAfter().plusSeconds(1));
+        when(f.coreClient.checkAuthenticity(any())).thenReturn(f.coreSuccess(new AuthenticityCheckResultPayload("FAKE")));
+        assertThat(confirm(user, jobId, VALID_INPUT).getStatus()).isEqualTo(VerificationStatus.AUTH_FAILED);
+    }
+
+    @Test
+    void inquiryAnsweringNotRegisteredBacksOffWithoutResend() {
+        WebUser user = f.newWebUser("user-1");
+        String jobId = ocrCompleted(user, IdCardType.RESIDENT_REGISTRATION);
+        String transactionId = f.repository.get(jobId).getTransactionId();
+        when(f.coreClient.checkAuthenticity(any())).thenReturn(f.coreSuccess(new AuthenticityCheckResultPayload("GENUINE")));
+        when(f.coreClient.register(any(), any())).thenThrow(timeout());
+        confirm(user, jobId, VALID_INPUT);
+
+        f.clock.advance(f.properties.getRegistration().getInitialBackoff());
+        when(f.coreClient.getRegistration(transactionId)).thenReturn(f.coreSuccess(new RegistrationResultPayload(false, null)));
+        f.registrationService.reconcileDue(10);
+
+        assertThat(f.repository.get(jobId).getStatus()).isEqualTo(VerificationStatus.REGISTRATION_PENDING);
+        verify(f.coreClient, times(1)).register(any(), any());
+    }
+
     private String ocrCompleted(WebUser user, IdCardType type) {
         String jobId = f.submit(user, type);
         String transactionId = f.repository.get(jobId).getTransactionId();

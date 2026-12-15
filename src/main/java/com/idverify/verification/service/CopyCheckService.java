@@ -37,6 +37,7 @@ import org.springframework.stereotype.Service;
 public class CopyCheckService {
 
     private static final Logger log = LoggerFactory.getLogger(CopyCheckService.class);
+    private static final int MAX_APPLY_ATTEMPTS = 3;
 
     private final IdVerificationStateRepository repository;
     private final ReconciliationRegistry reconciliationRegistry;
@@ -106,6 +107,33 @@ public class CopyCheckService {
                 reconciliationRegistry.remove(properties.getCopyCheck().getReconcileKey(), jobId);
             }
         });
+    }
+
+    /**
+     * Timeout guard for a copy check whose stream delivery was lost (e.g. trimmed from the stream while pending):
+     * once well past the reconciliation deadline the job is failed as unresolved so the user can retry.
+     * Makes no external call.
+     */
+    public Optional<IdVerificationRecord> expireIfAbandoned(IdVerificationRecord record) {
+        if (!isAwaitingResult(record.getStatus()) || record.getStatusChangedAt() == null) {
+            return Optional.empty();
+        }
+        Instant abandonedAt = record.getStatusChangedAt()
+                .plus(properties.getCopyCheck().getReconcileDeadline())
+                .plus(properties.getPolicy().getInProgressStaleAfter());
+        if (!abandonedAt.isBefore(clock.instant())) {
+            return Optional.empty();
+        }
+        Optional<IdVerificationRecord> failed = repository.transition(record, VerificationStatus.FAILED, r -> {
+            r.setNextAction(NextAction.RETRY);
+            r.setReasonCode(ReasonCode.COPY_CHECK_UNRESOLVED);
+            r.setCompletedAt(clock.instant());
+        });
+        if (failed.isPresent()) {
+            reconciliationRegistry.remove(properties.getCopyCheck().getReconcileKey(), record.getJobId());
+            log.warn("Copy check abandoned without delivery; failing jobId={} status={}", record.getJobId(), record.getStatus());
+        }
+        return failed;
     }
 
     private void startCheck(IdVerificationRecord received) {
@@ -247,23 +275,45 @@ public class CopyCheckService {
         applyDefiniteResult(resending, response);
     }
 
+    /**
+     * Records a definite result. If another consumer moved the job meanwhile (PEL reclaim), the result is applied to
+     * the latest record while it is still awaiting a copy-check result; the delivery is never ACKed with the job left
+     * pending.
+     */
     private void applyDefiniteResult(IdVerificationRecord current, CopyDetectionResponse response) {
         CopyCheckVerdict verdict = classify(response);
         log.info("Copy detection verdict jobId={} verdict={} score={}",
                 current.getJobId(), verdict, response.getRealScore());
+        IdVerificationRecord target = current;
+        for (int attempt = 0; attempt < MAX_APPLY_ATTEMPTS; attempt++) {
+            if (applyVerdict(target, verdict, response)) {
+                return;
+            }
+            Optional<IdVerificationRecord> latest = repository.find(current.getJobId());
+            if (latest.isEmpty() || !isAwaitingResult(latest.get().getStatus())) {
+                return;
+            }
+            target = latest.get();
+        }
+        throw new RetainPendingException("Could not record copy detection result for job " + current.getJobId());
+    }
+
+    private boolean applyVerdict(IdVerificationRecord target, CopyCheckVerdict verdict, CopyDetectionResponse response) {
         if (verdict == CopyCheckVerdict.REAL) {
-            Optional<IdVerificationRecord> passed = repository.transition(current, VerificationStatus.COPY_CHECK_PASSED, r -> {
+            Optional<IdVerificationRecord> passed = repository.transition(target, VerificationStatus.COPY_CHECK_PASSED, r -> {
                 r.setNextAction(NextAction.WAIT);
                 r.setReasonCode(null);
                 recordVerdict(r, verdict, response);
             });
-            if (passed.isPresent()) {
-                reconciliationRegistry.remove(properties.getCopyCheck().getReconcileKey(), current.getJobId());
-            }
-            return;
+            passed.ifPresent(r -> reconciliationRegistry.remove(properties.getCopyCheck().getReconcileKey(), r.getJobId()));
+            return passed.isPresent();
         }
-        reject(current, verdict == CopyCheckVerdict.COPY ? ReasonCode.COPY_SUSPECTED : ReasonCode.COPY_CHECK_UNDETERMINED,
+        return reject(target, verdict == CopyCheckVerdict.COPY ? ReasonCode.COPY_SUSPECTED : ReasonCode.COPY_CHECK_UNDETERMINED,
                 r -> recordVerdict(r, verdict, response));
+    }
+
+    private static boolean isAwaitingResult(VerificationStatus status) {
+        return status == VerificationStatus.COPY_CHECK_IN_PROGRESS || status == VerificationStatus.COPY_CHECK_RESULT_PENDING;
     }
 
     private CopyCheckVerdict classify(CopyDetectionResponse response) {
@@ -284,7 +334,7 @@ public class CopyCheckService {
         record.setSpoofType(SpoofType.fromRaw(response.getSpoofType()));
     }
 
-    private void reject(IdVerificationRecord current, ReasonCode reason, Consumer<IdVerificationRecord> extra) {
+    private boolean reject(IdVerificationRecord current, ReasonCode reason, Consumer<IdVerificationRecord> extra) {
         Optional<IdVerificationRecord> rejected = repository.transition(current, VerificationStatus.COPY_CHECK_REJECTED, r -> {
             r.setNextAction(NextAction.RETAKE);
             r.setReasonCode(reason);
@@ -297,6 +347,7 @@ public class CopyCheckService {
             repository.deleteImage(current.getJobId());
             reconciliationRegistry.remove(properties.getCopyCheck().getReconcileKey(), current.getJobId());
         }
+        return rejected.isPresent();
     }
 
     private void fail(IdVerificationRecord current, NextAction nextAction, ReasonCode reason) {

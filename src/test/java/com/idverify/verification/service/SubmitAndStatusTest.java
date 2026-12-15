@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 
+import com.idverify.exception.DuplicateTransactionException;
 import com.idverify.exception.ErrorCode;
 import com.idverify.exception.ForbiddenException;
 import com.idverify.exception.InvalidRequestException;
@@ -86,6 +87,19 @@ class SubmitAndStatusTest {
                 .isInstanceOf(InvalidRequestException.class)
                 .extracting(ex -> ((InvalidRequestException) ex).getErrorCode())
                 .isEqualTo(ErrorCode.IMAGE_SIZE_EXCEEDED);
+    }
+
+    @Test
+    void clientTransactionIdCannotBeReusedAcrossJobs() {
+        WebUser user = f.newWebUser("user-1");
+        IdVerificationSubmitRequest first = f.submitRequest(user, IdCardType.RESIDENT_REGISTRATION);
+        first.setTransactionId("TX-DUP");
+        f.verificationService.submit(user.token, "user-1", first);
+
+        IdVerificationSubmitRequest second = f.submitRequest(user, IdCardType.RESIDENT_REGISTRATION);
+        second.setTransactionId("TX-DUP");
+        assertThatThrownBy(() -> f.verificationService.submit(user.token, "user-1", second))
+                .isInstanceOf(DuplicateTransactionException.class);
     }
 
     @Test

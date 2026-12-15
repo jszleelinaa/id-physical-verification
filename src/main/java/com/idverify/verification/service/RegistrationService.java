@@ -198,12 +198,11 @@ public class RegistrationService {
             return;
         }
         Optional<RegistrationResultPayload> result = decode(inquiry);
-        if (result.isEmpty()) {
-            backoff(current);
-        } else if (result.get().isRegistered()) {
+        if (result.isPresent() && result.get().isRegistered()) {
             succeed(current, result.get().getRegistrationId());
         } else {
-            resend(current);
+            // Only HTTP 404 means "not registered"; any other answer is not trusted enough to resend.
+            backoff(current);
         }
     }
 

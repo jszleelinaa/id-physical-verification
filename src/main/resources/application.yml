@@ -120,6 +120,7 @@ id-verification:
   storage:
     state-key-prefix: "id-verify:state:"
     image-key-prefix: "id-verify:image:"
+    transaction-key-prefix: "id-verify:tx:"
     state-ttl: 30m
     image-ttl: 20m
   lock:

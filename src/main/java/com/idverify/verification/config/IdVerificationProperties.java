@@ -115,6 +115,7 @@ public class IdVerificationProperties {
     public static class Storage {
         private String stateKeyPrefix = "id-verify:state:";
         private String imageKeyPrefix = "id-verify:image:";
+        private String transactionKeyPrefix = "id-verify:tx:";
         private Duration stateTtl = Duration.ofMinutes(30);
         private Duration imageTtl = Duration.ofMinutes(20);
 
@@ -132,6 +133,14 @@ public class IdVerificationProperties {
 
         public void setImageKeyPrefix(String imageKeyPrefix) {
             this.imageKeyPrefix = imageKeyPrefix;
+        }
+
+        public String getTransactionKeyPrefix() {
+            return transactionKeyPrefix;
+        }
+
+        public void setTransactionKeyPrefix(String transactionKeyPrefix) {
+            this.transactionKeyPrefix = transactionKeyPrefix;
         }
 
         public Duration getStateTtl() {

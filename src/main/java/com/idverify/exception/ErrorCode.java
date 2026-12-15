@@ -20,6 +20,7 @@ public enum ErrorCode {
     // Domain
     VERIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "IDV_404", "ID verification record not found or expired."),
     INVALID_VERIFICATION_STATE(HttpStatus.CONFLICT, "IDV_409_STATE", "Operation is not allowed in the current verification state."),
+    DUPLICATE_TRANSACTION_ID(HttpStatus.CONFLICT, "IDV_409_TX", "Transaction id is already in use."),
 
     // Crypto (D'Amo)
     CRYPTO_ENCRYPT_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "CRYPTO_500_ENC", "Failed to encrypt sensitive data."),

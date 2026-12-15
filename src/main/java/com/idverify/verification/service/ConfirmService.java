@@ -11,6 +11,7 @@ import com.idverify.exception.InvalidRequestException;
 import com.idverify.exception.InvalidVerificationStateException;
 import com.idverify.session.ActiveSession;
 import com.idverify.session.WebSessionService;
+import com.idverify.verification.config.IdVerificationProperties;
 import com.idverify.verification.domain.IdVerificationRecord;
 import com.idverify.verification.domain.IdentityFields;
 import com.idverify.verification.domain.NextAction;
@@ -43,6 +44,7 @@ public class ConfirmService {
     private final RegistrationService registrationService;
     private final DamoJsonCodec damoJsonCodec;
     private final ObjectMapper objectMapper;
+    private final IdVerificationProperties properties;
     private final Clock clock;
 
     public ConfirmService(
@@ -54,6 +56,7 @@ public class ConfirmService {
             RegistrationService registrationService,
             DamoJsonCodec damoJsonCodec,
             ObjectMapper objectMapper,
+            IdVerificationProperties properties,
             Clock clock) {
         this.jobAccessService = jobAccessService;
         this.webSessionService = webSessionService;
@@ -63,6 +66,7 @@ public class ConfirmService {
         this.registrationService = registrationService;
         this.damoJsonCodec = damoJsonCodec;
         this.objectMapper = objectMapper;
+        this.properties = properties;
         this.clock = clock;
     }
 
@@ -72,7 +76,7 @@ public class ConfirmService {
             String jobId,
             IdVerificationConfirmRequest request) {
         ActiveSession session = webSessionService.requireSessionForUser(sessionToken, userId);
-        IdVerificationRecord record = jobAccessService.loadOwned(jobId, session);
+        IdVerificationRecord record = recoverStaleCheck(jobAccessService.loadOwned(jobId, session));
         if (record.getStatus() != VerificationStatus.OCR_COMPLETED
                 && record.getStatus() != VerificationStatus.AUTHENTICITY_CHECK_ERROR) {
             throw new InvalidVerificationStateException(jobId, record.getStatus().name(), "confirm");
@@ -100,6 +104,14 @@ public class ConfirmService {
             r.setNextAction(NextAction.RETRY_CONFIRM);
             r.setReasonCode(ReasonCode.AUTHENTICITY_CHECK_COMMUNICATION_ERROR);
         });
+    }
+
+    private IdVerificationRecord recoverStaleCheck(IdVerificationRecord record) {
+        if (record.getStatus() != VerificationStatus.AUTHENTICITY_CHECK_IN_PROGRESS || record.getStatusChangedAt() == null
+                || !record.getStatusChangedAt().plus(properties.getPolicy().getInProgressStaleAfter()).isBefore(clock.instant())) {
+            return record;
+        }
+        return markCheckError(record).orElse(record);
     }
 
     private IdVerificationRecord checkAuthenticity(IdVerificationRecord inProgress, IdentityFields confirmed) {

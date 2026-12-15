@@ -62,6 +62,16 @@ public class IdVerificationStateRepository {
         return Boolean.TRUE.equals(created);
     }
 
+    /**
+     * Binds a client-supplied transaction id (the external idempotency key) to one job.
+     */
+    public boolean reserveTransactionId(String transactionId, String jobId) {
+        Boolean reserved = redisTemplate.opsForValue().setIfAbsent(
+                properties.getStorage().getTransactionKeyPrefix() + transactionId, jobId,
+                properties.getStorage().getStateTtl());
+        return Boolean.TRUE.equals(reserved);
+    }
+
     public Optional<IdVerificationRecord> find(String jobId) {
         String json = redisTemplate.opsForValue().get(stateKey(jobId));
         if (json == null || json.isBlank()) {

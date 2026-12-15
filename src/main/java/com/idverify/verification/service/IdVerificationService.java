@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.idverify.common.crypto.DamoJsonCodec;
 import com.idverify.exception.CryptoException;
+import com.idverify.exception.DuplicateTransactionException;
 import com.idverify.exception.ErrorCode;
 import com.idverify.exception.InvalidRequestException;
 import com.idverify.exception.InvalidVerificationStateException;
@@ -24,6 +25,7 @@ import com.idverify.verification.dto.IdVerificationSubmitResponse;
 import com.idverify.verification.repository.IdVerificationStateRepository;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,6 +40,7 @@ public class IdVerificationService {
     private final JobAccessService jobAccessService;
     private final IdVerificationStateRepository repository;
     private final RedisStreamProducer producer;
+    private final CopyCheckService copyCheckService;
     private final OcrService ocrService;
     private final ConfirmService confirmService;
     private final RegistrationService registrationService;
@@ -51,6 +54,7 @@ public class IdVerificationService {
             JobAccessService jobAccessService,
             IdVerificationStateRepository repository,
             RedisStreamProducer producer,
+            CopyCheckService copyCheckService,
             OcrService ocrService,
             ConfirmService confirmService,
             RegistrationService registrationService,
@@ -62,6 +66,7 @@ public class IdVerificationService {
         this.jobAccessService = jobAccessService;
         this.repository = repository;
         this.producer = producer;
+        this.copyCheckService = copyCheckService;
         this.ocrService = ocrService;
         this.confirmService = confirmService;
         this.registrationService = registrationService;
@@ -103,6 +108,9 @@ public class IdVerificationService {
         record.setUpdatedAt(now);
         record.setStatusChangedAt(now);
 
+        if (!isBlank(request.getTransactionId()) && !repository.reserveTransactionId(request.getTransactionId(), jobId)) {
+            throw new DuplicateTransactionException(request.getTransactionId());
+        }
         repository.saveImage(jobId, request.getEncryptedImage());
         if (!repository.create(record)) {
             throw new IllegalStateException("Job id collision: " + jobId);
@@ -179,8 +187,13 @@ public class IdVerificationService {
     /**
      * A request thread that died mid-call leaves AUTHENTICITY_CHECK_IN_PROGRESS / REGISTRATION_IN_PROGRESS behind.
      * Once stale, the first becomes a retryable check error and the second enters registration reconciliation.
+     * A copy check that lost its stream delivery is failed as unresolved.
      */
     private IdVerificationRecord recoverStaleProgress(IdVerificationRecord record) {
+        Optional<IdVerificationRecord> abandoned = copyCheckService.expireIfAbandoned(record);
+        if (abandoned.isPresent()) {
+            return abandoned.get();
+        }
         Instant changedAt = record.getStatusChangedAt();
         if (changedAt == null
                 || !changedAt.plus(properties.getPolicy().getInProgressStaleAfter()).isBefore(clock.instant())) {
