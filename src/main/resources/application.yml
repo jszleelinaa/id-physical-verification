@@ -68,7 +68,7 @@ web-session:
   min-rsa-key-bits: 2048
 
 # ==============================================================================
-# External Solutions (OCR & Copy-Detection) via OpenFeign
+# External systems (OCR, Copy-Detection, Core) via OpenFeign
 # ==============================================================================
 external:
   ocr:
@@ -78,6 +78,10 @@ external:
   copy-detection:
     base-url: ${COPY_DETECTION_SOLUTION_BASE_URL:http://localhost:9002}
     api-key: ${COPY_DETECTION_SOLUTION_API_KEY:local-copy-detection-api-key}
+    api-key-header: X-API-KEY
+  core-system:
+    base-url: ${CORE_SYSTEM_BASE_URL:http://localhost:9003}
+    api-key: ${CORE_SYSTEM_API_KEY:local-core-system-api-key}
     api-key-header: X-API-KEY
 
 feign:
@@ -99,13 +103,17 @@ feign:
         connectTimeout: 3000
         readTimeout: 15000
         loggerLevel: BASIC
+      core-system:
+        connectTimeout: 3000
+        readTimeout: 10000
+        loggerLevel: BASIC
 
 # ==============================================================================
 # ID Physical Verification Business Configuration
 # ==============================================================================
 id-verification:
   worker:
-    enabled: ${ID_VERIFICATION_WORKER_ENABLED:true}
+    enabled: ${ID_VERIFICATION_WORKER_ENABLED:true} # copy-detection consumer only
   queue:
     stream-key: ${ID_VERIFICATION_STREAM_KEY:stream:id-verification:request}
     consumer-group: ${ID_VERIFICATION_CONSUMER_GROUP:id-verification-workers}
@@ -113,12 +121,34 @@ id-verification:
     state-key-prefix: "id-verify:state:"
     image-key-prefix: "id-verify:image:"
     state-ttl: 30m
-    image-ttl: 10m
+    image-ttl: 20m
+  lock:
+    key-prefix: "id-verify:lock:"
+    ocr-ttl: 60s
+    registration-ttl: 60s
+  copy-check:
+    reconcile-key: "id-verify:reconcile:copy"
+    reconcile-deadline: 5m
+    max-reconcile-attempts: 5
+  registration:
+    reconcile-key: "id-verify:reconcile:registration"
+    reconcile-deadline: 30m
+    initial-backoff: 30s
+    max-backoff: 5m
+    scheduler:
+      enabled: ${ID_VERIFICATION_REGISTRATION_RECONCILE_ENABLED:true}
+      fixed-delay-ms: 30000
+      batch-size: 20
+  executor: # AP-side OCR / on-poll reconciliation
+    core-pool-size: 4
+    max-pool-size: 8
+    queue-capacity: 50
   policy:
     min-ocr-confidence: 0.70
     min-real-score: 0.80
     max-image-size-bytes: 10485760 # 10 MB
     require-id-type-match: true
+    in-progress-stale-after: 2m
 
 management:
   endpoints:

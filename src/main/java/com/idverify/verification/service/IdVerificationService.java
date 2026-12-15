@@ -1,192 +1,209 @@
 package com.idverify.verification.service;
 
-import com.idverify.common.crypto.DamoCryptoModule;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.idverify.common.crypto.DamoJsonCodec;
+import com.idverify.exception.CryptoException;
 import com.idverify.exception.ErrorCode;
 import com.idverify.exception.InvalidRequestException;
 import com.idverify.exception.InvalidVerificationStateException;
-import com.idverify.exception.VerificationNotFoundException;
 import com.idverify.queue.redis.RedisStreamProducer;
+import com.idverify.session.ActiveSession;
+import com.idverify.session.EncryptedPayload;
+import com.idverify.session.WebSessionService;
 import com.idverify.verification.config.IdVerificationProperties;
 import com.idverify.verification.domain.IdVerificationRecord;
+import com.idverify.verification.domain.IdentityFields;
+import com.idverify.verification.domain.NextAction;
+import com.idverify.verification.domain.ReasonCode;
 import com.idverify.verification.domain.VerificationStatus;
+import com.idverify.verification.dto.CopyCheckTask;
 import com.idverify.verification.dto.IdVerificationStatusResponse;
 import com.idverify.verification.dto.IdVerificationSubmitRequest;
 import com.idverify.verification.dto.IdVerificationSubmitResponse;
-import com.idverify.verification.dto.IdVerificationTaskMessage;
 import com.idverify.verification.repository.IdVerificationStateRepository;
+import java.time.Clock;
 import java.time.Instant;
-import java.util.Base64;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-/**
- * AP entry-point service handling ID verification submission, status inquiry, and manual retry.
- */
 @Service
 public class IdVerificationService {
 
     private static final Logger log = LoggerFactory.getLogger(IdVerificationService.class);
 
-    private final IdVerificationStateRepository stateRepository;
-    private final RedisStreamProducer streamProducer;
-    private final DamoCryptoModule damoCryptoModule;
+    private final WebSessionService webSessionService;
+    private final JobAccessService jobAccessService;
+    private final IdVerificationStateRepository repository;
+    private final RedisStreamProducer producer;
+    private final OcrService ocrService;
+    private final ConfirmService confirmService;
+    private final RegistrationService registrationService;
+    private final DamoJsonCodec damoJsonCodec;
+    private final ObjectMapper objectMapper;
     private final IdVerificationProperties properties;
+    private final Clock clock;
 
     public IdVerificationService(
-            IdVerificationStateRepository stateRepository,
-            RedisStreamProducer streamProducer,
-            DamoCryptoModule damoCryptoModule,
-            IdVerificationProperties properties) {
-        this.stateRepository = stateRepository;
-        this.streamProducer = streamProducer;
-        this.damoCryptoModule = damoCryptoModule;
+            WebSessionService webSessionService,
+            JobAccessService jobAccessService,
+            IdVerificationStateRepository repository,
+            RedisStreamProducer producer,
+            OcrService ocrService,
+            ConfirmService confirmService,
+            RegistrationService registrationService,
+            DamoJsonCodec damoJsonCodec,
+            ObjectMapper objectMapper,
+            IdVerificationProperties properties,
+            Clock clock) {
+        this.webSessionService = webSessionService;
+        this.jobAccessService = jobAccessService;
+        this.repository = repository;
+        this.producer = producer;
+        this.ocrService = ocrService;
+        this.confirmService = confirmService;
+        this.registrationService = registrationService;
+        this.damoJsonCodec = damoJsonCodec;
+        this.objectMapper = objectMapper;
         this.properties = properties;
+        this.clock = clock;
     }
 
-    public IdVerificationSubmitResponse submit(IdVerificationSubmitRequest request) {
-        String normalizedBase64 = validateAndNormalizeImageBase64(request.getImageBase64());
+    /**
+     * Step 3: validates the session-encrypted image, stores it as received and queues the copy check.
+     */
+    public IdVerificationSubmitResponse submit(String sessionToken, String userId, IdVerificationSubmitRequest request) {
+        ActiveSession session = webSessionService.requireSessionForUser(sessionToken, userId);
 
-        Instant now = Instant.now();
-        String verificationId = "IDV-" + UUID.randomUUID().toString().replace("-", "");
-        String transactionId = (request.getTransactionId() != null && !request.getTransactionId().isBlank())
-                ? request.getTransactionId()
-                : verificationId;
+        byte[] image = webSessionService.decrypt(session, request.getEncryptedImage());
+        if (image.length == 0) {
+            throw new InvalidRequestException(ErrorCode.INVALID_IMAGE_FORMAT, "Decrypted image is empty.");
+        }
+        if (image.length > properties.getPolicy().getMaxImageSizeBytes()) {
+            throw new InvalidRequestException(ErrorCode.IMAGE_SIZE_EXCEEDED,
+                    "Image exceeds " + properties.getPolicy().getMaxImageSizeBytes() + " bytes.");
+        }
 
-        String encryptedImage = damoCryptoModule.encrypt(normalizedBase64);
-
+        Instant now = clock.instant();
+        String jobId = "IDV-" + UUID.randomUUID();
         IdVerificationRecord record = new IdVerificationRecord();
-        record.setVerificationId(verificationId);
-        record.setTransactionId(transactionId);
-        record.setUserId(request.getUserId());
-        record.setRequestedIdCardType(request.getIdCardType());
+        record.setJobId(jobId);
+        record.setTransactionId(isBlank(request.getTransactionId()) ? jobId : request.getTransactionId());
+        record.setUserId(session.getUserId());
+        record.setSessionToken(session.getToken());
+        record.setIdCardType(request.getIdCardType());
         record.setChannelCode(request.getChannelCode());
         record.setDeviceInfo(request.getDeviceInfo());
-        record.setStatus(VerificationStatus.PENDING);
-        record.setRequestedAt(now);
+        record.setStatus(VerificationStatus.RECEIVED);
+        record.setNextAction(NextAction.WAIT);
+        record.setVersion(0);
+        record.setCreatedAt(now);
         record.setUpdatedAt(now);
+        record.setStatusChangedAt(now);
 
-        stateRepository.saveEncryptedImage(verificationId, encryptedImage);
-        stateRepository.saveRecord(record);
-
-        IdVerificationTaskMessage taskMessage = new IdVerificationTaskMessage(
-                verificationId,
-                transactionId,
-                request.getUserId(),
-                request.getIdCardType(),
-                request.getChannelCode(),
-                now
-        );
-
-        String queuedRecordId = streamProducer.publish(
-                properties.getQueue().getStreamKey(),
-                taskMessage,
-                transactionId
-        );
-
-        record.setQueuedRecordId(queuedRecordId);
-        record.setUpdatedAt(Instant.now());
-        stateRepository.saveRecord(record);
-
-        log.info("Submitted ID physical verification verificationId={} txId={} cardType={} queuedRecordId={}",
-                verificationId, transactionId, request.getIdCardType(), queuedRecordId);
-
-        return new IdVerificationSubmitResponse(
-                verificationId,
-                transactionId,
-                record.getStatus(),
-                queuedRecordId,
-                now
-        );
+        repository.saveImage(jobId, request.getEncryptedImage());
+        if (!repository.create(record)) {
+            throw new IllegalStateException("Job id collision: " + jobId);
+        }
+        enqueue(record);
+        log.info("ID verification accepted jobId={} idCardType={} channel={}",
+                jobId, request.getIdCardType(), request.getChannelCode());
+        return new IdVerificationSubmitResponse(jobId, VerificationStatus.RECEIVED, now);
     }
 
-    public IdVerificationStatusResponse getStatus(String verificationId) {
-        IdVerificationRecord record = stateRepository.findRecord(verificationId)
-                .orElseThrow(() -> new VerificationNotFoundException(verificationId));
-        return IdVerificationStatusResponse.from(record);
+    /**
+     * Step 6 poll. Never blocks on external calls: OCR and registration reconciliation are started asynchronously.
+     */
+    public IdVerificationStatusResponse getStatus(String sessionToken, String userId, String jobId) {
+        ActiveSession session = webSessionService.requireSessionForUser(sessionToken, userId);
+        IdVerificationRecord record = recoverStaleProgress(jobAccessService.loadOwned(jobId, session));
+
+        record = ocrService.triggerIfDue(record).orElse(record);
+        registrationService.triggerIfDue(record);
+
+        EncryptedPayload encryptedOcrResult = null;
+        if (record.getStatus() == VerificationStatus.OCR_COMPLETED && record.getEncryptedOcrFields() != null) {
+            IdentityFields fields = damoJsonCodec.decrypt(record.getEncryptedOcrFields(), IdentityFields.class);
+            encryptedOcrResult = webSessionService.encrypt(session, toJson(fields));
+        }
+        return IdVerificationStatusResponse.from(record, encryptedOcrResult);
     }
 
-    public IdVerificationSubmitResponse retry(String verificationId) {
-        IdVerificationRecord record = stateRepository.findRecord(verificationId)
-                .orElseThrow(() -> new VerificationNotFoundException(verificationId));
+    /**
+     * Retry is allowed only for OCR_FAILED with RETRY (re-run OCR) or FAILED with a retained image (re-queue copy check).
+     */
+    public IdVerificationSubmitResponse retry(String sessionToken, String userId, String jobId) {
+        ActiveSession session = webSessionService.requireSessionForUser(sessionToken, userId);
+        IdVerificationRecord record = jobAccessService.loadOwned(jobId, session);
+        boolean hasImage = repository.findImage(jobId).isPresent();
 
-        if (record.getStatus() != VerificationStatus.FAILED) {
-            throw new InvalidVerificationStateException(
-                    "Only FAILED verifications can be retried. Current status: " + record.getStatus());
+        if (record.getStatus() == VerificationStatus.OCR_FAILED && record.getNextAction() == NextAction.RETRY && hasImage) {
+            IdVerificationRecord started = ocrService.retry(record)
+                    .orElseThrow(() -> new InvalidVerificationStateException(jobId, record.getStatus().name(), "retry"));
+            return new IdVerificationSubmitResponse(jobId, started.getStatus(), clock.instant());
         }
-
-        if (stateRepository.findEncryptedImage(verificationId).isEmpty()) {
-            throw new InvalidVerificationStateException(
-                    "Encrypted ID image has expired or been purged; please submit a new verification request.");
+        if (record.getStatus() == VerificationStatus.FAILED && record.getNextAction() == NextAction.RETRY && hasImage) {
+            IdVerificationRecord requeued = repository.transition(record, VerificationStatus.RECEIVED, r -> {
+                r.setNextAction(NextAction.WAIT);
+                r.setReasonCode(null);
+                r.setCompletedAt(null);
+                r.setCopyCheckVerdict(null);
+                r.setCopyCheckRealScore(null);
+                r.setSpoofType(null);
+                r.setCopyCheckPendingSince(null);
+                r.setCopyCheckReconcileAttempts(0);
+                r.setCopyCheckResent(false);
+            }).orElseThrow(() -> new InvalidVerificationStateException(jobId, record.getStatus().name(), "retry"));
+            enqueue(requeued);
+            return new IdVerificationSubmitResponse(jobId, requeued.getStatus(), clock.instant());
         }
-
-        Instant now = Instant.now();
-        record.setStatus(VerificationStatus.PENDING);
-        record.setRejectReasonCode(null);
-        record.setRejectReasonMessage(null);
-        record.setCompletedAt(null);
-        record.setUpdatedAt(now);
-
-        IdVerificationTaskMessage taskMessage = new IdVerificationTaskMessage(
-                record.getVerificationId(),
-                record.getTransactionId(),
-                record.getUserId(),
-                record.getRequestedIdCardType(),
-                record.getChannelCode(),
-                now
-        );
-
-        String queuedRecordId = streamProducer.publish(
-                properties.getQueue().getStreamKey(),
-                taskMessage,
-                record.getTransactionId()
-        );
-
-        record.setQueuedRecordId(queuedRecordId);
-        stateRepository.saveRecord(record);
-
-        log.info("Re-queued FAILED ID verification verificationId={} queuedRecordId={}",
-                verificationId, queuedRecordId);
-
-        return new IdVerificationSubmitResponse(
-                record.getVerificationId(),
-                record.getTransactionId(),
-                record.getStatus(),
-                queuedRecordId,
-                now
-        );
+        throw new InvalidVerificationStateException(jobId, record.getStatus().name(), "retry");
     }
 
-    private String validateAndNormalizeImageBase64(String rawBase64) {
-        if (rawBase64 == null || rawBase64.isBlank()) {
-            throw new InvalidRequestException(ErrorCode.INVALID_IMAGE_FORMAT, "ID card imageBase64 must not be blank.");
-        }
-
-        String normalized = rawBase64.trim();
-        int commaIdx = normalized.indexOf(',');
-        if (normalized.startsWith("data:") && commaIdx > 0) {
-            normalized = normalized.substring(commaIdx + 1).trim();
-        }
-
-        byte[] decoded;
+    private void enqueue(IdVerificationRecord received) {
         try {
-            decoded = Base64.getDecoder().decode(normalized);
-        } catch (IllegalArgumentException ex) {
-            throw new InvalidRequestException(ErrorCode.INVALID_IMAGE_FORMAT, "imageBase64 is not valid Base64.");
+            producer.publish(properties.getQueue().getStreamKey(), new CopyCheckTask(received.getJobId()),
+                    received.getTransactionId());
+        } catch (RuntimeException ex) {
+            repository.transition(received, VerificationStatus.FAILED, r -> {
+                r.setNextAction(NextAction.RETRY);
+                r.setReasonCode(ReasonCode.SYSTEM_ERROR);
+                r.setCompletedAt(clock.instant());
+            });
+            throw ex;
         }
+    }
 
-        if (decoded.length == 0) {
-            throw new InvalidRequestException(ErrorCode.INVALID_IMAGE_FORMAT, "Decoded ID card image is empty.");
+    /**
+     * A request thread that died mid-call leaves AUTHENTICITY_CHECK_IN_PROGRESS / REGISTRATION_IN_PROGRESS behind.
+     * Once stale, the first becomes a retryable check error and the second enters registration reconciliation.
+     */
+    private IdVerificationRecord recoverStaleProgress(IdVerificationRecord record) {
+        Instant changedAt = record.getStatusChangedAt();
+        if (changedAt == null
+                || !changedAt.plus(properties.getPolicy().getInProgressStaleAfter()).isBefore(clock.instant())) {
+            return record;
         }
-
-        long maxBytes = properties.getPolicy().getMaxImageSizeBytes();
-        if (decoded.length > maxBytes) {
-            throw new InvalidRequestException(
-                    ErrorCode.IMAGE_SIZE_EXCEEDED,
-                    String.format("Image size (%d bytes) exceeds limit (%d bytes).", decoded.length, maxBytes));
+        if (record.getStatus() == VerificationStatus.AUTHENTICITY_CHECK_IN_PROGRESS) {
+            return confirmService.markCheckError(record).orElse(record);
         }
+        if (record.getStatus() == VerificationStatus.REGISTRATION_IN_PROGRESS) {
+            return registrationService.markPending(record).orElse(record);
+        }
+        return record;
+    }
 
-        return normalized;
+    private byte[] toJson(IdentityFields fields) {
+        try {
+            return objectMapper.writeValueAsBytes(fields);
+        } catch (JsonProcessingException ex) {
+            throw new CryptoException(ErrorCode.CRYPTO_ENCRYPT_FAILED, "Failed to serialize OCR result.", ex);
+        }
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 }

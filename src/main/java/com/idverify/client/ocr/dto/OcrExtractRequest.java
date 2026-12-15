@@ -1,20 +1,22 @@
 package com.idverify.client.ocr.dto;
 
+/**
+ * Wire request to the OCR solution. {@code encryptedPayload} is an {@link OcrRequestPayload} encrypted with
+ * {@link com.idverify.client.ocr.OcrMessageCipher}.
+ */
 public class OcrExtractRequest {
 
     private String transactionId;
     private String idCardType;
-    private String imageBase64;
-    private boolean maskSensitiveArea;
+    private String encryptedPayload;
 
     public OcrExtractRequest() {
     }
 
-    public OcrExtractRequest(String transactionId, String idCardType, String imageBase64, boolean maskSensitiveArea) {
+    public OcrExtractRequest(String transactionId, String idCardType, String encryptedPayload) {
         this.transactionId = transactionId;
         this.idCardType = idCardType;
-        this.imageBase64 = imageBase64;
-        this.maskSensitiveArea = maskSensitiveArea;
+        this.encryptedPayload = encryptedPayload;
     }
 
     public String getTransactionId() {
@@ -33,19 +35,11 @@ public class OcrExtractRequest {
         this.idCardType = idCardType;
     }
 
-    public String getImageBase64() {
-        return imageBase64;
+    public String getEncryptedPayload() {
+        return encryptedPayload;
     }
 
-    public void setImageBase64(String imageBase64) {
-        this.imageBase64 = imageBase64;
-    }
-
-    public boolean isMaskSensitiveArea() {
-        return maskSensitiveArea;
-    }
-
-    public void setMaskSensitiveArea(boolean maskSensitiveArea) {
-        this.maskSensitiveArea = maskSensitiveArea;
+    public void setEncryptedPayload(String encryptedPayload) {
+        this.encryptedPayload = encryptedPayload;
     }
 }
