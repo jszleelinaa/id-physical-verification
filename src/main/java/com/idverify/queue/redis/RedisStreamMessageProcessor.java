@@ -52,8 +52,9 @@ public class RedisStreamMessageProcessor {
         } catch (Exception ex) {
             log.error("Failed to deserialize stream record stream={} recordId={}. Routing to DLQ.",
                     streamKey, recordId, ex);
-            producer.publishToDeadLetter(streamKey, recordId, rawFields, "Deserialization failed: " + ex.getMessage());
-            acknowledge(streamKey, consumerGroup, recordId);
+            if (publishToDeadLetter(streamKey, recordId, rawFields, "Deserialization failed: " + ex.getMessage())) {
+                acknowledge(streamKey, consumerGroup, recordId);
+            }
             return;
         }
 
@@ -62,6 +63,9 @@ public class RedisStreamMessageProcessor {
             acknowledge(streamKey, consumerGroup, recordId);
             log.debug("Processed and ACKed stream message stream={} recordId={} messageId={}",
                     streamKey, recordId, streamMessage.getMessageId());
+        } catch (RetainPendingException ex) {
+            log.info("Handler retained stream record in PEL stream={} recordId={} messageId={}: {}",
+                    streamKey, recordId, streamMessage.getMessageId(), ex.getMessage());
         } catch (Exception ex) {
             handleFailure(streamMessage, rawFields, handler, ex);
         }
@@ -82,24 +86,44 @@ public class RedisStreamMessageProcessor {
             log.warn("Retryable failure processing stream={} recordId={} messageId={} retry={}/{}: {}",
                     streamKey, recordId, message.getMessageId(), nextRetryCount, properties.getMaxRetries(),
                     cause.getMessage());
-            producer.publish(
-                    streamKey,
-                    message.getPayload(),
-                    message.getHeaders(),
-                    nextRetryCount,
-                    message.getTraceId()
-            );
+            try {
+                producer.publish(
+                        streamKey,
+                        message.getPayload(),
+                        message.getHeaders(),
+                        nextRetryCount,
+                        message.getTraceId()
+                );
+            } catch (Exception publishEx) {
+                log.error("Retry re-enqueue failed stream={} recordId={}; record stays pending for recovery.",
+                        streamKey, recordId, publishEx);
+                return;
+            }
             acknowledge(streamKey, consumerGroup, recordId);
             return;
         }
 
         log.error("Terminal failure processing stream={} recordId={} messageId={} retryCount={}. Moving to DLQ.",
                 streamKey, recordId, message.getMessageId(), message.getRetryCount(), cause);
+        if (!publishToDeadLetter(streamKey, recordId, rawFields, cause.getMessage())) {
+            return;
+        }
         try {
-            producer.publishToDeadLetter(streamKey, recordId, rawFields, cause.getMessage());
             handler.onDeadLetter(message, cause);
-        } finally {
-            acknowledge(streamKey, consumerGroup, recordId);
+        } catch (Exception callbackEx) {
+            log.error("onDeadLetter callback failed stream={} recordId={}", streamKey, recordId, callbackEx);
+        }
+        acknowledge(streamKey, consumerGroup, recordId);
+    }
+
+    private boolean publishToDeadLetter(String streamKey, String recordId, Map<String, String> rawFields, String reason) {
+        try {
+            producer.publishToDeadLetter(streamKey, recordId, rawFields, reason);
+            return true;
+        } catch (Exception ex) {
+            log.error("DLQ publish failed stream={} recordId={}; record stays pending and is not ACKed.",
+                    streamKey, recordId, ex);
+            return false;
         }
     }
 
