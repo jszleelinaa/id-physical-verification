@@ -8,12 +8,12 @@ import com.idverify.verification.config.IdVerificationProperties;
 import com.idverify.verification.domain.IdVerificationRecord;
 import java.util.Optional;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.stereotype.Repository;
+import org.springframework.stereotype.Component;
 
 /**
  * Stores ID verification states and D'Amo-encrypted temporary images in Redis (Master).
  */
-@Repository
+@Component
 public class IdVerificationStateRepository {
 
     private final StringRedisTemplate redisTemplate;
