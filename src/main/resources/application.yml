@@ -59,6 +59,15 @@ redis:
       batch-size: 20
 
 # ==============================================================================
+# Web <-> AP session (RSA-OAEP wrapped AES-256-GCM session key)
+# ==============================================================================
+web-session:
+  ttl: ${WEB_SESSION_TTL:40m} # must be >= id-verification.storage.state-ttl
+  key-prefix: "id-verify:session:"
+  token-bytes: 32
+  min-rsa-key-bits: 2048
+
+# ==============================================================================
 # External Solutions (OCR & Copy-Detection) via OpenFeign
 # ==============================================================================
 external:

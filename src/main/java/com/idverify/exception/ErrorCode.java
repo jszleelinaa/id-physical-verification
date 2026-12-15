@@ -10,6 +10,13 @@ public enum ErrorCode {
     IMAGE_SIZE_EXCEEDED(HttpStatus.BAD_REQUEST, "IDV_400_IMAGE_SIZE", "ID card image exceeds maximum allowed size."),
     UNSUPPORTED_ID_CARD_TYPE(HttpStatus.BAD_REQUEST, "IDV_400_CARD_TYPE", "Unsupported ID card type."),
 
+    // Authentication / Session
+    UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "AUTH_401", "User authentication is required."),
+    SESSION_INVALID(HttpStatus.UNAUTHORIZED, "SESSION_401", "Session token is missing, invalid, or expired."),
+    SESSION_USER_MISMATCH(HttpStatus.FORBIDDEN, "SESSION_403", "Session does not belong to the authenticated user."),
+    INVALID_WEB_PUBLIC_KEY(HttpStatus.BAD_REQUEST, "SESSION_400_KEY", "Web public key is invalid or too weak."),
+    PAYLOAD_DECRYPT_FAILED(HttpStatus.BAD_REQUEST, "SESSION_400_PAYLOAD", "Encrypted payload could not be decrypted."),
+
     // Domain
     VERIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "IDV_404", "ID verification record not found or expired."),
     INVALID_VERIFICATION_STATE(HttpStatus.CONFLICT, "IDV_409_STATE", "Operation is not allowed in the current verification state."),
@@ -22,6 +29,7 @@ public enum ErrorCode {
     OCR_SOLUTION_ERROR(HttpStatus.BAD_GATEWAY, "EXT_502_OCR", "OCR solution call failed."),
     COPY_DETECTION_SOLUTION_ERROR(HttpStatus.BAD_GATEWAY, "EXT_502_COPY", "Copy detection solution call failed."),
     EXTERNAL_SOLUTION_TIMEOUT(HttpStatus.GATEWAY_TIMEOUT, "EXT_504", "External solution request timed out."),
+    CORE_SYSTEM_ERROR(HttpStatus.BAD_GATEWAY, "EXT_502_CORE", "Core system call failed."),
 
     // Redis Stream Queue
     QUEUE_PUBLISH_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "QUEUE_500_PUB", "Failed to publish message to Redis Stream."),
