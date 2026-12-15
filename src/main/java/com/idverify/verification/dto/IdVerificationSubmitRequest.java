@@ -1,47 +1,33 @@
 package com.idverify.verification.dto;
 
+import com.idverify.session.EncryptedPayload;
 import com.idverify.verification.domain.IdCardType;
+import javax.validation.Valid;
 import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.NotNull;
 import javax.validation.constraints.Size;
 
 public class IdVerificationSubmitRequest {
 
-    @Size(max = 64, message = "transactionId must be at most 64 characters.")
-    private String transactionId;
-
-    @NotBlank(message = "userId is required.")
-    @Size(max = 64, message = "userId must be at most 64 characters.")
-    private String userId;
-
-    @NotNull(message = "idCardType is required.")
+    @NotNull
     private IdCardType idCardType;
 
-    @NotBlank(message = "imageBase64 is required.")
-    private String imageBase64;
-
-    @NotBlank(message = "channelCode is required.")
-    @Size(max = 32, message = "channelCode must be at most 32 characters.")
+    @NotBlank
+    @Size(max = 20)
     private String channelCode;
 
-    @Size(max = 256, message = "deviceInfo must be at most 256 characters.")
+    @Size(max = 200)
     private String deviceInfo;
 
-    public String getTransactionId() {
-        return transactionId;
-    }
+    @Size(max = 64)
+    private String transactionId;
 
-    public void setTransactionId(String transactionId) {
-        this.transactionId = transactionId;
-    }
-
-    public String getUserId() {
-        return userId;
-    }
-
-    public void setUserId(String userId) {
-        this.userId = userId;
-    }
+    /**
+     * ID card image bytes encrypted with the session key.
+     */
+    @NotNull
+    @Valid
+    private EncryptedPayload encryptedImage;
 
     public IdCardType getIdCardType() {
         return idCardType;
@@ -49,14 +35,6 @@ public class IdVerificationSubmitRequest {
 
     public void setIdCardType(IdCardType idCardType) {
         this.idCardType = idCardType;
-    }
-
-    public String getImageBase64() {
-        return imageBase64;
-    }
-
-    public void setImageBase64(String imageBase64) {
-        this.imageBase64 = imageBase64;
     }
 
     public String getChannelCode() {
@@ -73,5 +51,21 @@ public class IdVerificationSubmitRequest {
 
     public void setDeviceInfo(String deviceInfo) {
         this.deviceInfo = deviceInfo;
+    }
+
+    public String getTransactionId() {
+        return transactionId;
+    }
+
+    public void setTransactionId(String transactionId) {
+        this.transactionId = transactionId;
+    }
+
+    public EncryptedPayload getEncryptedImage() {
+        return encryptedImage;
+    }
+
+    public void setEncryptedImage(EncryptedPayload encryptedImage) {
+        this.encryptedImage = encryptedImage;
     }
 }

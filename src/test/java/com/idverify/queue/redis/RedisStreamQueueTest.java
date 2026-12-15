@@ -185,6 +185,82 @@ class RedisStreamQueueTest {
         verify(streamOperations).acknowledge("stream:generic:events", "generic-workers", "1700000000005-0");
     }
 
+    @Test
+    void retainPendingLeavesRecordInPelWithoutAckReEnqueueOrDeadLetter() throws Exception {
+        AtomicReference<String> dlqEventId = new AtomicReference<>();
+        StreamMessageHandler<SampleGenericEvent> handler = failingHandler(
+                new RetainPendingException("outcome unknown"), dlqEventId);
+
+        processor.process(createRecord(
+                "stream:generic:events", "1700000000010-0", new SampleGenericEvent("ORD-5", 1), 0), handler);
+
+        verify(streamOperations, never()).acknowledge("stream:generic:events", "generic-workers", "1700000000010-0");
+        verify(streamOperations, never()).add(any(MapRecord.class));
+        assertThat(dlqEventId.get()).isNull();
+    }
+
+    @Test
+    void deadLetterPublishFailureDoesNotAck() throws Exception {
+        when(streamOperations.add(any(MapRecord.class))).thenThrow(new IllegalStateException("redis down"));
+        AtomicReference<String> dlqEventId = new AtomicReference<>();
+        StreamMessageHandler<SampleGenericEvent> handler = failingHandler(
+                new IllegalArgumentException("poison"), dlqEventId);
+
+        processor.process(createRecord(
+                "stream:generic:events", "1700000000011-0", new SampleGenericEvent("ORD-6", 1), 0), handler);
+
+        verify(streamOperations).add(any(MapRecord.class));
+        verify(streamOperations, never()).acknowledge("stream:generic:events", "generic-workers", "1700000000011-0");
+        assertThat(dlqEventId.get()).isNull();
+    }
+
+    @Test
+    void retryReEnqueueFailureDoesNotAck() throws Exception {
+        when(streamOperations.add(any(MapRecord.class))).thenThrow(new IllegalStateException("redis down"));
+        StreamMessageHandler<SampleGenericEvent> handler = failingHandler(
+                new IllegalStateException("transient"), new AtomicReference<>());
+
+        processor.process(createRecord(
+                "stream:generic:events", "1700000000012-0", new SampleGenericEvent("ORD-7", 1), 0), handler);
+
+        verify(streamOperations, never()).acknowledge("stream:generic:events", "generic-workers", "1700000000012-0");
+    }
+
+    private StreamMessageHandler<SampleGenericEvent> failingHandler(
+            RuntimeException failure, AtomicReference<String> dlqEventId) {
+        return new StreamMessageHandler<SampleGenericEvent>() {
+            @Override
+            public String getStreamKey() {
+                return "stream:generic:events";
+            }
+
+            @Override
+            public String getConsumerGroup() {
+                return "generic-workers";
+            }
+
+            @Override
+            public Class<SampleGenericEvent> getPayloadType() {
+                return SampleGenericEvent.class;
+            }
+
+            @Override
+            public void handle(StreamMessage<SampleGenericEvent> message) {
+                throw failure;
+            }
+
+            @Override
+            public boolean isRetryable(Throwable cause) {
+                return cause instanceof IllegalStateException;
+            }
+
+            @Override
+            public void onDeadLetter(StreamMessage<SampleGenericEvent> message, Throwable cause) {
+                dlqEventId.set(message.getPayload().getEventId());
+            }
+        };
+    }
+
     private MapRecord<String, String, String> createRecord(
             String streamKey,
             String recordId,

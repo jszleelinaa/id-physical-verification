@@ -25,7 +25,10 @@ public class GlobalExceptionHandler {
         } else {
             log.warn("[{}] Client error on {}: {}", errorCode.getCode(), request.getRequestURI(), ex.getMessage());
         }
-        ErrorResponse body = ErrorResponse.of(errorCode, ex.getMessage(), request.getRequestURI());
+        List<ErrorResponse.FieldErrorDetail> fieldErrors = ex instanceof InvalidRequestException
+                ? ((InvalidRequestException) ex).getFieldErrors()
+                : null;
+        ErrorResponse body = ErrorResponse.of(errorCode, ex.getMessage(), request.getRequestURI(), fieldErrors);
         return ResponseEntity.status(errorCode.getHttpStatus()).body(body);
     }
 

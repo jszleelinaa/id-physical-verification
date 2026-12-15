@@ -1,24 +1,31 @@
 package com.idverify.client.ocr.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
+/**
+ * Wire response from the OCR solution. On success ({@link #SUCCESS_CODE}) {@code encryptedPayload} carries an
+ * {@link OcrResultPayload} encrypted with {@link com.idverify.client.ocr.OcrMessageCipher}.
+ */
 public class OcrExtractResponse {
 
-    private boolean success;
+    public static final String SUCCESS_CODE = "0000";
+
     private String resultCode;
     private String resultMessage;
-    private String detectedIdCardType;
-    private String name;
-    private String residentRegistrationNumber;
-    private String issueDate;
-    private String driverLicenseNumber;
-    private String maskedImageBase64;
-    private double confidenceScore;
+    private String encryptedPayload;
 
-    public boolean isSuccess() {
-        return success;
+    public OcrExtractResponse() {
     }
 
-    public void setSuccess(boolean success) {
-        this.success = success;
+    public OcrExtractResponse(String resultCode, String resultMessage, String encryptedPayload) {
+        this.resultCode = resultCode;
+        this.resultMessage = resultMessage;
+        this.encryptedPayload = encryptedPayload;
+    }
+
+    @JsonIgnore
+    public boolean isSuccess() {
+        return SUCCESS_CODE.equals(resultCode);
     }
 
     public String getResultCode() {
@@ -37,59 +44,11 @@ public class OcrExtractResponse {
         this.resultMessage = resultMessage;
     }
 
-    public String getDetectedIdCardType() {
-        return detectedIdCardType;
+    public String getEncryptedPayload() {
+        return encryptedPayload;
     }
 
-    public void setDetectedIdCardType(String detectedIdCardType) {
-        this.detectedIdCardType = detectedIdCardType;
-    }
-
-    public String getName() {
-        return name;
-    }
-
-    public void setName(String name) {
-        this.name = name;
-    }
-
-    public String getResidentRegistrationNumber() {
-        return residentRegistrationNumber;
-    }
-
-    public void setResidentRegistrationNumber(String residentRegistrationNumber) {
-        this.residentRegistrationNumber = residentRegistrationNumber;
-    }
-
-    public String getIssueDate() {
-        return issueDate;
-    }
-
-    public void setIssueDate(String issueDate) {
-        this.issueDate = issueDate;
-    }
-
-    public String getDriverLicenseNumber() {
-        return driverLicenseNumber;
-    }
-
-    public void setDriverLicenseNumber(String driverLicenseNumber) {
-        this.driverLicenseNumber = driverLicenseNumber;
-    }
-
-    public String getMaskedImageBase64() {
-        return maskedImageBase64;
-    }
-
-    public void setMaskedImageBase64(String maskedImageBase64) {
-        this.maskedImageBase64 = maskedImageBase64;
-    }
-
-    public double getConfidenceScore() {
-        return confidenceScore;
-    }
-
-    public void setConfidenceScore(double confidenceScore) {
-        this.confidenceScore = confidenceScore;
+    public void setEncryptedPayload(String encryptedPayload) {
+        this.encryptedPayload = encryptedPayload;
     }
 }

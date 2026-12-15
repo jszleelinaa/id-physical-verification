@@ -1,32 +1,30 @@
 package com.idverify.verification.worker;
 
-import com.idverify.exception.ExternalSolutionException;
 import com.idverify.queue.redis.StreamMessage;
 import com.idverify.queue.redis.StreamMessageHandler;
 import com.idverify.verification.config.IdVerificationProperties;
-import com.idverify.verification.dto.IdVerificationTaskMessage;
-import com.idverify.verification.service.IdVerificationProcessorService;
+import com.idverify.verification.dto.CopyCheckTask;
+import com.idverify.verification.service.CopyCheckService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 
 /**
- * Domain-specific Redis Stream consumer bridging the generic queue module
- * ({@link StreamMessageHandler}) to {@link IdVerificationProcessorService}.
+ * Bridges the generic Redis Stream consumer to the copy-detection worker. This worker performs copy detection
+ * only; OCR and everything after it runs on the AP request side.
  */
 @Component
-public class IdVerificationStreamHandler implements StreamMessageHandler<IdVerificationTaskMessage> {
+public class IdVerificationStreamHandler implements StreamMessageHandler<CopyCheckTask> {
 
     private static final Logger log = LoggerFactory.getLogger(IdVerificationStreamHandler.class);
 
     private final IdVerificationProperties properties;
-    private final IdVerificationProcessorService processorService;
+    private final CopyCheckService copyCheckService;
 
-    public IdVerificationStreamHandler(
-            IdVerificationProperties properties,
-            IdVerificationProcessorService processorService) {
+    public IdVerificationStreamHandler(IdVerificationProperties properties, CopyCheckService copyCheckService) {
         this.properties = properties;
-        this.processorService = processorService;
+        this.copyCheckService = copyCheckService;
     }
 
     @Override
@@ -40,8 +38,8 @@ public class IdVerificationStreamHandler implements StreamMessageHandler<IdVerif
     }
 
     @Override
-    public Class<IdVerificationTaskMessage> getPayloadType() {
-        return IdVerificationTaskMessage.class;
+    public Class<CopyCheckTask> getPayloadType() {
+        return CopyCheckTask.class;
     }
 
     @Override
@@ -50,26 +48,27 @@ public class IdVerificationStreamHandler implements StreamMessageHandler<IdVerif
     }
 
     @Override
-    public void handle(StreamMessage<IdVerificationTaskMessage> message) {
-        IdVerificationTaskMessage task = message.getPayload();
-        log.info("Consuming ID verification task verificationId={} recordId={} retryCount={}",
-                task.getVerificationId(), message.getRecordId(), message.getRetryCount());
-        processorService.process(task.getVerificationId());
+    public void handle(StreamMessage<CopyCheckTask> message) {
+        CopyCheckTask task = message.getPayload();
+        log.info("Consuming copy check task jobId={} recordId={} retryCount={}",
+                task.getJobId(), message.getRecordId(), message.getRetryCount());
+        copyCheckService.handle(task.getJobId());
     }
 
+    /**
+     * Only infrastructure (Redis) failures are re-enqueued. External-call ambiguity is handled inside the service
+     * through PEL retention, never through queue retries.
+     */
     @Override
     public boolean isRetryable(Throwable cause) {
-        if (cause instanceof ExternalSolutionException) {
-            return ((ExternalSolutionException) cause).isRetryable();
-        }
-        return false;
+        return cause instanceof DataAccessException;
     }
 
     @Override
-    public void onDeadLetter(StreamMessage<IdVerificationTaskMessage> message, Throwable cause) {
-        IdVerificationTaskMessage task = message.getPayload();
-        if (task != null && task.getVerificationId() != null) {
-            processorService.markFailed(task.getVerificationId(), cause);
+    public void onDeadLetter(StreamMessage<CopyCheckTask> message, Throwable cause) {
+        CopyCheckTask task = message.getPayload();
+        if (task != null && task.getJobId() != null) {
+            copyCheckService.markFailedAfterDeadLetter(task.getJobId());
         }
     }
 }

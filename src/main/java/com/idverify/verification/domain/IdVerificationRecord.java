@@ -2,30 +2,52 @@ package com.idverify.verification.domain;
 
 import java.time.Instant;
 
+/**
+ * Job state persisted as JSON in Redis. PII is held only in D'Amo-encrypted fields.
+ * {@code version} is the optimistic-lock counter checked by the CAS script.
+ */
 public class IdVerificationRecord {
 
-    private String verificationId;
+    private String jobId;
     private String transactionId;
     private String userId;
-    private IdCardType requestedIdCardType;
+    private String sessionToken;
+    private IdCardType idCardType;
     private String channelCode;
     private String deviceInfo;
+
     private VerificationStatus status;
-    private OcrResult ocrResult;
-    private CopyDetectionResult copyDetectionResult;
-    private RejectReasonCode rejectReasonCode;
-    private String rejectReasonMessage;
-    private String queuedRecordId;
-    private Instant requestedAt;
+    private NextAction nextAction;
+    private ReasonCode reasonCode;
+    private long version;
+
+    private CopyCheckVerdict copyCheckVerdict;
+    private Double copyCheckRealScore;
+    private SpoofType spoofType;
+    private Instant copyCheckPendingSince;
+    private int copyCheckReconcileAttempts;
+    private boolean copyCheckResent;
+
+    private int ocrAttempts;
+    private String encryptedOcrFields;
+    private String encryptedConfirmedFields;
+    private int confirmAttempts;
+
+    private Instant registrationPendingSince;
+    private int registrationReconcileAttempts;
+    private String registrationId;
+
+    private Instant createdAt;
     private Instant updatedAt;
+    private Instant statusChangedAt;
     private Instant completedAt;
 
-    public String getVerificationId() {
-        return verificationId;
+    public String getJobId() {
+        return jobId;
     }
 
-    public void setVerificationId(String verificationId) {
-        this.verificationId = verificationId;
+    public void setJobId(String jobId) {
+        this.jobId = jobId;
     }
 
     public String getTransactionId() {
@@ -44,12 +66,20 @@ public class IdVerificationRecord {
         this.userId = userId;
     }
 
-    public IdCardType getRequestedIdCardType() {
-        return requestedIdCardType;
+    public String getSessionToken() {
+        return sessionToken;
     }
 
-    public void setRequestedIdCardType(IdCardType requestedIdCardType) {
-        this.requestedIdCardType = requestedIdCardType;
+    public void setSessionToken(String sessionToken) {
+        this.sessionToken = sessionToken;
+    }
+
+    public IdCardType getIdCardType() {
+        return idCardType;
+    }
+
+    public void setIdCardType(IdCardType idCardType) {
+        this.idCardType = idCardType;
     }
 
     public String getChannelCode() {
@@ -76,52 +106,140 @@ public class IdVerificationRecord {
         this.status = status;
     }
 
-    public OcrResult getOcrResult() {
-        return ocrResult;
+    public NextAction getNextAction() {
+        return nextAction;
     }
 
-    public void setOcrResult(OcrResult ocrResult) {
-        this.ocrResult = ocrResult;
+    public void setNextAction(NextAction nextAction) {
+        this.nextAction = nextAction;
     }
 
-    public CopyDetectionResult getCopyDetectionResult() {
-        return copyDetectionResult;
+    public ReasonCode getReasonCode() {
+        return reasonCode;
     }
 
-    public void setCopyDetectionResult(CopyDetectionResult copyDetectionResult) {
-        this.copyDetectionResult = copyDetectionResult;
+    public void setReasonCode(ReasonCode reasonCode) {
+        this.reasonCode = reasonCode;
     }
 
-    public RejectReasonCode getRejectReasonCode() {
-        return rejectReasonCode;
+    public long getVersion() {
+        return version;
     }
 
-    public void setRejectReasonCode(RejectReasonCode rejectReasonCode) {
-        this.rejectReasonCode = rejectReasonCode;
+    public void setVersion(long version) {
+        this.version = version;
     }
 
-    public String getRejectReasonMessage() {
-        return rejectReasonMessage;
+    public CopyCheckVerdict getCopyCheckVerdict() {
+        return copyCheckVerdict;
     }
 
-    public void setRejectReasonMessage(String rejectReasonMessage) {
-        this.rejectReasonMessage = rejectReasonMessage;
+    public void setCopyCheckVerdict(CopyCheckVerdict copyCheckVerdict) {
+        this.copyCheckVerdict = copyCheckVerdict;
     }
 
-    public String getQueuedRecordId() {
-        return queuedRecordId;
+    public Double getCopyCheckRealScore() {
+        return copyCheckRealScore;
     }
 
-    public void setQueuedRecordId(String queuedRecordId) {
-        this.queuedRecordId = queuedRecordId;
+    public void setCopyCheckRealScore(Double copyCheckRealScore) {
+        this.copyCheckRealScore = copyCheckRealScore;
     }
 
-    public Instant getRequestedAt() {
-        return requestedAt;
+    public SpoofType getSpoofType() {
+        return spoofType;
     }
 
-    public void setRequestedAt(Instant requestedAt) {
-        this.requestedAt = requestedAt;
+    public void setSpoofType(SpoofType spoofType) {
+        this.spoofType = spoofType;
+    }
+
+    public Instant getCopyCheckPendingSince() {
+        return copyCheckPendingSince;
+    }
+
+    public void setCopyCheckPendingSince(Instant copyCheckPendingSince) {
+        this.copyCheckPendingSince = copyCheckPendingSince;
+    }
+
+    public int getCopyCheckReconcileAttempts() {
+        return copyCheckReconcileAttempts;
+    }
+
+    public void setCopyCheckReconcileAttempts(int copyCheckReconcileAttempts) {
+        this.copyCheckReconcileAttempts = copyCheckReconcileAttempts;
+    }
+
+    public boolean isCopyCheckResent() {
+        return copyCheckResent;
+    }
+
+    public void setCopyCheckResent(boolean copyCheckResent) {
+        this.copyCheckResent = copyCheckResent;
+    }
+
+    public int getOcrAttempts() {
+        return ocrAttempts;
+    }
+
+    public void setOcrAttempts(int ocrAttempts) {
+        this.ocrAttempts = ocrAttempts;
+    }
+
+    public String getEncryptedOcrFields() {
+        return encryptedOcrFields;
+    }
+
+    public void setEncryptedOcrFields(String encryptedOcrFields) {
+        this.encryptedOcrFields = encryptedOcrFields;
+    }
+
+    public String getEncryptedConfirmedFields() {
+        return encryptedConfirmedFields;
+    }
+
+    public void setEncryptedConfirmedFields(String encryptedConfirmedFields) {
+        this.encryptedConfirmedFields = encryptedConfirmedFields;
+    }
+
+    public int getConfirmAttempts() {
+        return confirmAttempts;
+    }
+
+    public void setConfirmAttempts(int confirmAttempts) {
+        this.confirmAttempts = confirmAttempts;
+    }
+
+    public Instant getRegistrationPendingSince() {
+        return registrationPendingSince;
+    }
+
+    public void setRegistrationPendingSince(Instant registrationPendingSince) {
+        this.registrationPendingSince = registrationPendingSince;
+    }
+
+    public int getRegistrationReconcileAttempts() {
+        return registrationReconcileAttempts;
+    }
+
+    public void setRegistrationReconcileAttempts(int registrationReconcileAttempts) {
+        this.registrationReconcileAttempts = registrationReconcileAttempts;
+    }
+
+    public String getRegistrationId() {
+        return registrationId;
+    }
+
+    public void setRegistrationId(String registrationId) {
+        this.registrationId = registrationId;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public void setCreatedAt(Instant createdAt) {
+        this.createdAt = createdAt;
     }
 
     public Instant getUpdatedAt() {
@@ -132,11 +250,27 @@ public class IdVerificationRecord {
         this.updatedAt = updatedAt;
     }
 
+    public Instant getStatusChangedAt() {
+        return statusChangedAt;
+    }
+
+    public void setStatusChangedAt(Instant statusChangedAt) {
+        this.statusChangedAt = statusChangedAt;
+    }
+
     public Instant getCompletedAt() {
         return completedAt;
     }
 
     public void setCompletedAt(Instant completedAt) {
         this.completedAt = completedAt;
+    }
+
+    /**
+     * Drops all PII-bearing fields; called when the job reaches an outcome that no longer needs them.
+     */
+    public void clearSensitiveFields() {
+        this.encryptedOcrFields = null;
+        this.encryptedConfirmedFields = null;
     }
 }

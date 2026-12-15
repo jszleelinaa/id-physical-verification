@@ -5,42 +5,25 @@ import java.time.Instant;
 
 public class IdVerificationSubmitResponse {
 
-    private final String verificationId;
-    private final String transactionId;
+    private final String jobId;
     private final VerificationStatus status;
-    private final String queuedRecordId;
-    private final Instant requestedAt;
+    private final Instant acceptedAt;
 
-    public IdVerificationSubmitResponse(
-            String verificationId,
-            String transactionId,
-            VerificationStatus status,
-            String queuedRecordId,
-            Instant requestedAt) {
-        this.verificationId = verificationId;
-        this.transactionId = transactionId;
+    public IdVerificationSubmitResponse(String jobId, VerificationStatus status, Instant acceptedAt) {
+        this.jobId = jobId;
         this.status = status;
-        this.queuedRecordId = queuedRecordId;
-        this.requestedAt = requestedAt;
+        this.acceptedAt = acceptedAt;
     }
 
-    public String getVerificationId() {
-        return verificationId;
-    }
-
-    public String getTransactionId() {
-        return transactionId;
+    public String getJobId() {
+        return jobId;
     }
 
     public VerificationStatus getStatus() {
         return status;
     }
 
-    public String getQueuedRecordId() {
-        return queuedRecordId;
-    }
-
-    public Instant getRequestedAt() {
-        return requestedAt;
+    public Instant getAcceptedAt() {
+        return acceptedAt;
     }
 }

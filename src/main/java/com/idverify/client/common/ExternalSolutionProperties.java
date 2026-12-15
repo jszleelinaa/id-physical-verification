@@ -7,6 +7,15 @@ public class ExternalSolutionProperties {
 
     private Endpoint ocr = new Endpoint();
     private Endpoint copyDetection = new Endpoint();
+    private Endpoint coreSystem = new Endpoint();
+
+    public Endpoint getCoreSystem() {
+        return coreSystem;
+    }
+
+    public void setCoreSystem(Endpoint coreSystem) {
+        this.coreSystem = coreSystem;
+    }
 
     public Endpoint getOcr() {
         return ocr;
